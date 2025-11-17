@@ -40,6 +40,8 @@ from .config import ArrowConfig, LoraConfig
 
 VARIANT_KWARG_KEYS = ["alora_offsets"]
 
+IS_LOGGED = False
+
 
 class LoraVariant:
     """
@@ -777,6 +779,8 @@ class Linear(nn.Module, LoraLayer):
         return output_tensor
 
     def forward(self, x: torch.Tensor, *args: Any, **kwargs: Any) -> torch.Tensor:
+        global IS_LOGGED
+
         self._check_forward_args(x, *args, **kwargs)
         adapter_names = kwargs.pop("adapter_names", None)
         variant_kwargs = {k: kwargs.pop(k, None) for k in VARIANT_KWARG_KEYS}  # don't pass these to base_layer
@@ -793,6 +797,15 @@ class Linear(nn.Module, LoraLayer):
             result = self.base_layer(x, *args, **kwargs)
             torch_result_dtype = result.dtype
 
+            # if not IS_LOGGED:
+                # save result to a csv file
+                # import pandas as pd
+
+                # df = pd.DataFrame({
+                #     "q": result.flatten().tolist(),
+                # })
+                # df.to_csv(f"peft_q_old.csv", index=False)
+
             lora_A_keys = self.lora_A.keys()
             for active_adapter in self.active_adapters:
                 if active_adapter not in lora_A_keys:
@@ -804,7 +817,45 @@ class Linear(nn.Module, LoraLayer):
                 scaling = self.scaling[active_adapter]
                 x = self._cast_input_dtype(x, lora_A.weight.dtype)
                 if active_adapter not in self.lora_variant:  # vanilla LoRA
-                    result = result + lora_B(lora_A(dropout(x))) * scaling
+                    lora_result = lora_B(lora_A(dropout(x))) * scaling
+                    result = result + lora_result
+
+                    if not IS_LOGGED:
+                        # import pandas as pd
+
+                        # # Flatten to match vLLM's shape: [batch, seq_len, hidden] -> [batch*seq_len, hidden]
+                        # # This makes PEFT's output directly comparable to vLLM's lora_output
+                        # lora_result_flat = lora_result.view(-1, lora_result.shape[-1])
+                        # x_flat = x.view(-1, x.shape[-1])
+
+                        # df = pd.DataFrame({
+                        #     "lora_a": lora_A.weight.flatten().tolist(),
+                        # })
+                        # df.to_csv(f"peft_lora_a_{active_adapter}.csv", index=False)
+
+                        # df = pd.DataFrame({
+                        #     "lora_b": lora_B.weight.flatten().tolist(),
+                        # })
+                        # df.to_csv(f"peft_lora_b_{active_adapter}.csv", index=False)
+
+                        # df = pd.DataFrame({
+                        #     "x": x_flat.flatten().tolist(),
+                        # })
+                        # df.to_csv(f"peft_x_{active_adapter}.csv", index=False)
+
+                        # df = pd.DataFrame({
+                        #     "q": lora_result_flat.flatten().tolist(),
+                        # })
+                        # df.to_csv(f"peft_lora_result_{active_adapter}.csv", index=False)
+
+                        # df = pd.DataFrame({
+                        #     "q": result.flatten().tolist(),
+                        # })
+                        # df.to_csv(f"peft_q_one_accumulation.csv", index=False)
+                        # ss
+
+                        IS_LOGGED = True
+
                 else:
                     result = self.lora_variant[active_adapter].forward(
                         self,
